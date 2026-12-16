@@ -26,6 +26,9 @@ git -C "$TMP_DIR" init -b gh-pages >/dev/null
 git -C "$TMP_DIR" add -A
 git -C "$TMP_DIR" commit -m "Deploy frontier-iq-deck static site" >/dev/null
 git -C "$TMP_DIR" remote add origin "$REMOTE_URL"
-git -C "$TMP_DIR" -c credential.helper='!gh auth git-credential' push --force origin gh-pages
+git -C "$TMP_DIR" \
+  -c 'url.https://github.com/msorelus/.insteadOf=https://github.com/msorelus/' \
+  -c 'credential.helper=!gh auth git-credential' \
+  push --force origin gh-pages
 
 echo "Published dist/ to gh-pages on $REMOTE_URL"
