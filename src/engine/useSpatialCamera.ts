@@ -4,53 +4,130 @@ import { STAGE_W, STAGE_H, measureStageBox, type StageBox } from './useStageScal
 
 export type CameraSpeed = 'fast' | 'cinematic';
 
-interface CameraTimings {
-  lead: number;
-  zoomIn: number;
-  zoomOut: number;
-  hopGap: number;
-  hopIn: number;
+interface SpringConfig {
+  stiffness: number;
+  damping: number;
+  mass: number;
+  leadMs: number;
+  hopGapMs: number;
 }
 
-const TIMINGS: Record<CameraSpeed, CameraTimings> = {
-  // Snappy, zero-drag default (~3.5x faster than original 2.22s / 3.16s!)
+const SPRINGS: Record<CameraSpeed, SpringConfig> = {
+  // Critically damped high-responsiveness spring (~460ms settle, zero overshoot)
   fast: {
-    lead: 110,
-    zoomIn: 520,
-    zoomOut: 400,
-    hopGap: 70,
-    hopIn: 480,
+    stiffness: 275,
+    damping: 31,
+    mass: 1,
+    leadMs: 85,
+    hopGapMs: 40,
   },
-  // Deliberate keynote cadence for dramatic live storytelling
+  // Deliberate keynote glide (~950ms settle, silky long tail)
   cinematic: {
-    lead: 320,
-    zoomIn: 1150,
-    zoomOut: 820,
-    hopGap: 140,
-    hopIn: 1050,
+    stiffness: 112,
+    damping: 20.5,
+    mass: 1.12,
+    leadMs: 220,
+    hopGapMs: 90,
   },
 };
 
-const EASE_IN = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const EASE_OUT = 'cubic-bezier(0.4, 0, 0.2, 1)';
 const ZMAX = 3.2;
+
+interface Pose4 {
+  tx: number;
+  ty: number;
+  s: number;
+  op: number;
+}
+
+interface SpringPose4 extends Pose4 {
+  vtx: number;
+  vty: number;
+  vs: number;
+  vop: number;
+}
 
 function zoomScale(r: StageBox): number {
   return Math.min(ZMAX, Math.max(STAGE_W / Math.max(r.w, 1), STAGE_H / Math.max(r.h, 1)));
 }
 
-function cameraTransform(r: StageBox): string {
+function cameraPose(r: StageBox): Pose4 {
   const s = zoomScale(r);
-  const tx = STAGE_W / 2 - r.cx * s;
-  const ty = STAGE_H / 2 - r.cy * s;
-  return `translate3d(${tx}px, ${ty}px, 0) scale(${s})`;
+  return {
+    tx: STAGE_W / 2 - r.cx * s,
+    ty: STAGE_H / 2 - r.cy * s,
+    s,
+    op: 0,
+  };
 }
 
-function thumbTransform(r: StageBox): string {
+function thumbPose(r: StageBox): Pose4 {
   const s = zoomScale(r);
-  const tx = r.cx - STAGE_W / (2 * s);
-  const ty = r.cy - STAGE_H / (2 * s);
-  return `translate3d(${tx}px, ${ty}px, 0) scale(${1 / s})`;
+  return {
+    tx: r.cx - STAGE_W / (2 * s),
+    ty: r.cy - STAGE_H / (2 * s),
+    s: 1 / s,
+    op: 0,
+  };
+}
+
+const IDENTITY_POSE: Pose4 = { tx: 0, ty: 0, s: 1, op: 1 };
+
+function makeSpringPose(p: Pose4): SpringPose4 {
+  return { ...p, vtx: 0, vty: 0, vs: 0, vop: 0 };
+}
+
+function stepAxis(
+  x: number,
+  v: number,
+  target: number,
+  stiffness: number,
+  damping: number,
+  mass: number,
+  h: number,
+): [number, number] {
+  const accel = (-stiffness * (x - target) - damping * v) / mass;
+  const nv = v + accel * h;
+  const nx = x + nv * h;
+  return [nx, nv];
+}
+
+function stepPose(pose: SpringPose4, target: Pose4, cfg: SpringConfig, dt: number): boolean {
+  const clamped = Math.min(dt, 0.05);
+  const substeps = Math.max(1, Math.ceil(clamped / (1 / 120)));
+  const h = clamped / substeps;
+
+  for (let i = 0; i < substeps; i++) {
+    [pose.tx, pose.vtx] = stepAxis(pose.tx, pose.vtx, target.tx, cfg.stiffness, cfg.damping, cfg.mass, h);
+    [pose.ty, pose.vty] = stepAxis(pose.ty, pose.vty, target.ty, cfg.stiffness, cfg.damping, cfg.mass, h);
+    [pose.s, pose.vs] = stepAxis(pose.s, pose.vs, target.s, cfg.stiffness, cfg.damping, cfg.mass, h);
+    // Opacity springs slightly snappier so cross-fades never muddy mid-flight
+    [pose.op, pose.vop] = stepAxis(
+      pose.op,
+      pose.vop,
+      target.op,
+      cfg.stiffness * 1.35,
+      cfg.damping * 1.18,
+      cfg.mass,
+      h,
+    );
+  }
+
+  return (
+    Math.abs(pose.tx - target.tx) < 0.45 &&
+    Math.abs(pose.ty - target.ty) < 0.45 &&
+    Math.abs(pose.s - target.s) < 0.002 &&
+    Math.abs(pose.op - target.op) < 0.008 &&
+    Math.abs(pose.vtx) < 6 &&
+    Math.abs(pose.vty) < 6 &&
+    Math.abs(pose.vs) < 0.02
+  );
+}
+
+function applyPose(el: HTMLElement, p: Pose4) {
+  const op = Math.max(0, Math.min(1, p.op));
+  el.style.transform = `translate3d(${p.tx.toFixed(2)}px, ${p.ty.toFixed(2)}px, 0) scale(${p.s.toFixed(4)})`;
+  el.style.opacity = op.toFixed(3);
 }
 
 function findAnchorElement(stage: HTMLElement, key: DetailKey): HTMLElement | null {
@@ -73,10 +150,11 @@ export interface SpatialCameraState {
 }
 
 /**
- * Interruptible FLIP Inverse-Transform Semantic Zoom Camera.
+ * Velocity-Preserving 2nd-Order Spring Semantic Zoom Camera.
  *
- * Uses declarative React visibility (`current` + `animating`) paired with a
- * monotonic generation token so mid-flight interruptions can never leave ghost slides.
+ * Integrates coupled 4D springs (tx, ty, scale, opacity) via requestAnimationFrame.
+ * Mid-flight interruptions inherit the live overview pose & velocity so the camera
+ * arcs naturally into the new target with zero jumps and zero ghost slides.
  */
 export function useSpatialCamera(
   stageRef: RefObject<HTMLDivElement | null>,
@@ -95,37 +173,47 @@ export function useSpatialCamera(
 
   const currentRef = useRef<SlideKey>(options.initialSlide);
   const genRef = useRef(0);
-  const activeAnimsRef = useRef<Animation[]>([]);
+  const activeRafRef = useRef<number>(0);
   const activeTimersRef = useRef<number[]>([]);
   const speedRef = useRef<CameraSpeed>(speed);
   const reducedRef = useRef<boolean>(options.reducedMotion);
+  // Persistent live overview pose carries momentum across mid-flight interrupts
+  const ovPoseRef = useRef<SpringPose4>(makeSpringPose(IDENTITY_POSE));
+  const inFlightRef = useRef<boolean>(false);
 
   speedRef.current = speed;
   reducedRef.current = options.reducedMotion;
 
-  const cancelInFlight = useCallback(() => {
-    for (const id of activeTimersRef.current) window.clearTimeout(id);
-    activeTimersRef.current = [];
-    for (const anim of activeAnimsRef.current) {
-      try {
-        anim.cancel();
-      } catch {
-        // ignore cancelled animation errors
+  const cancelInFlight = useCallback(
+    (preserveMomentum: boolean) => {
+      if (activeRafRef.current) {
+        cancelAnimationFrame(activeRafRef.current);
+        activeRafRef.current = 0;
       }
-    }
-    activeAnimsRef.current = [];
+      for (const id of activeTimersRef.current) window.clearTimeout(id);
+      activeTimersRef.current = [];
 
-    const stage = stageRef.current;
-    if (!stage) return;
-    setAnimating([]);
-    stage.querySelectorAll<HTMLElement>('.slide').forEach((s) => {
-      const key = s.dataset.slide as SlideKey;
-      s.classList.remove('is-anim', 'enter');
-      s.classList.toggle('is-active', key === currentRef.current);
-      s.style.transform = '';
-      s.style.opacity = '';
-    });
-  }, [stageRef]);
+      const stage = stageRef.current;
+      if (!stage) return;
+
+      if (!preserveMomentum) {
+        ovPoseRef.current = makeSpringPose(IDENTITY_POSE);
+        inFlightRef.current = false;
+      }
+
+      setAnimating([]);
+      stage.querySelectorAll<HTMLElement>('.slide').forEach((s) => {
+        const key = s.dataset.slide as SlideKey;
+        s.classList.remove('is-anim', 'enter');
+        s.classList.toggle('is-active', key === currentRef.current);
+        if (!preserveMomentum || key !== 'overview') {
+          s.style.transform = '';
+          s.style.opacity = '';
+        }
+      });
+    },
+    [stageRef],
+  );
 
   const sleep = useCallback((ms: number, token: number): Promise<boolean> => {
     if (ms <= 0) return Promise.resolve(genRef.current === token);
@@ -138,18 +226,48 @@ export function useSpatialCamera(
     });
   }, []);
 
-  const runPair = useCallback(
-    async (a: Animation, b: Animation, token: number): Promise<boolean> => {
-      activeAnimsRef.current.push(a, b);
-      try {
-        await Promise.all([a.finished, b.finished]);
-      } catch {
-        // Animation was cancelled by a newer navigation
-        return false;
-      } finally {
-        activeAnimsRef.current = activeAnimsRef.current.filter((x) => x !== a && x !== b);
-      }
-      return genRef.current === token;
+  const runSpringPair = useCallback(
+    (
+      ovEl: HTMLElement,
+      ovPose: SpringPose4,
+      ovTarget: Pose4,
+      detEl: HTMLElement,
+      detPose: SpringPose4,
+      detTarget: Pose4,
+      cfg: SpringConfig,
+      token: number,
+      earlyExit?: (ov: SpringPose4, det: SpringPose4) => boolean,
+    ): Promise<boolean> => {
+      return new Promise((resolve) => {
+        let last = performance.now();
+        const start = last;
+
+        const tick = (now: number) => {
+          if (genRef.current !== token) {
+            resolve(false);
+            return;
+          }
+          const dt = Math.max(0.001, (now - last) / 1000);
+          last = now;
+
+          const ovDone = stepPose(ovPose, ovTarget, cfg, dt);
+          const detDone = stepPose(detPose, detTarget, cfg, dt);
+          applyPose(ovEl, ovPose);
+          applyPose(detEl, detPose);
+
+          const timedOut = now - start > 1800;
+          if ((ovDone && detDone) || timedOut || (earlyExit && earlyExit(ovPose, detPose))) {
+            activeRafRef.current = 0;
+            resolve(true);
+            return;
+          }
+          activeRafRef.current = requestAnimationFrame(tick);
+        };
+
+        applyPose(ovEl, ovPose);
+        applyPose(detEl, detPose);
+        activeRafRef.current = requestAnimationFrame(tick);
+      });
     },
     [],
   );
@@ -178,7 +296,6 @@ export function useSpatialCamera(
           el.classList.remove('enter');
           if (active && animateEnter) {
             el.style.setProperty('--zd', `${revealDelaySec}s`);
-            // Trigger reflow only on the single entering slide so stagger reveals cleanly
             void el.offsetWidth;
             el.classList.add('enter');
           }
@@ -192,22 +309,25 @@ export function useSpatialCamera(
     async (target: SlideKey, instant = false): Promise<void> => {
       const stage = stageRef.current;
       if (!stage) return;
-      if (target === currentRef.current && !isZooming) return;
+      if (target === currentRef.current && !inFlightRef.current) return;
 
-      // Interrupt any active transition cleanly!
+      const wasInFlight = inFlightRef.current;
       const token = ++genRef.current;
-      cancelInFlight();
+      cancelInFlight(wasInFlight && !instant && !reducedRef.current);
 
       const from = currentRef.current;
       const ov = stage.querySelector<HTMLElement>('.slide[data-slide="overview"]');
       if (!ov) return;
 
-      const t = TIMINGS[speedRef.current];
+      const cfg = SPRINGS[speedRef.current];
 
       // Instant or reduced-motion jump
       if (instant || reducedRef.current) {
+        ovPoseRef.current = makeSpringPose(IDENTITY_POSE);
+        inFlightRef.current = false;
         currentRef.current = target;
         setCurrent(target);
+        setAnimating([]);
         setIsZooming(false);
         setSpotlightState(null);
         setSlideActiveDom(target, !instant && !reducedRef.current, 0);
@@ -215,9 +335,10 @@ export function useSpatialCamera(
         return;
       }
 
+      inFlightRef.current = true;
       setIsZooming(true);
 
-      const zoomInTo = async (key: DetailKey, dur: number): Promise<boolean> => {
+      const zoomInTo = async (key: DetailKey, inheritOverview: boolean): Promise<boolean> => {
         const detail = stage.querySelector<HTMLElement>(`.slide[data-slide="${key}"]`);
         const anchor = findAnchorElement(stage, key);
         if (!detail || !anchor) {
@@ -225,47 +346,42 @@ export function useSpatialCamera(
           return true;
         }
         const rect = measureStageBox(anchor, stage);
-        const cam = cameraTransform(rect);
-        const th = thumbTransform(rect);
+        const ovTarget = cameraPose(rect);
+        const detStart = makeSpringPose(thumbPose(rect));
+        const ovPose = inheritOverview ? ovPoseRef.current : makeSpringPose(IDENTITY_POSE);
+        ovPoseRef.current = ovPose;
 
         setAnimating(['overview', key]);
         ov.classList.add('is-anim', 'is-active');
         detail.classList.add('is-anim', 'is-active');
         detail.classList.remove('enter');
-        detail.style.setProperty('--zd', `${(dur * 0.55) / 1000}s`);
+        detail.style.setProperty('--zd', `${speedRef.current === 'fast' ? 0.14 : 0.34}s`);
         void detail.offsetWidth;
         detail.classList.add('enter');
         stage.dataset.slide = key;
 
-        const aOv = ov.animate(
-          [
-            { transform: 'translate3d(0,0,0) scale(1)', opacity: 1 },
-            { transform: cam, opacity: 0 },
-          ],
-          { duration: dur, easing: EASE_IN, fill: 'forwards' },
+        const ok = await runSpringPair(
+          ov,
+          ovPose,
+          ovTarget,
+          detail,
+          detStart,
+          IDENTITY_POSE,
+          cfg,
+          token,
         );
-        const aDet = detail.animate(
-          [
-            { transform: th, opacity: 0, offset: 0 },
-            { opacity: 1, offset: 0.35 },
-            { transform: 'translate3d(0,0,0) scale(1)', opacity: 1, offset: 1 },
-          ],
-          { duration: dur, easing: EASE_IN, fill: 'forwards' },
-        );
-
-        const ok = await runPair(aOv, aDet, token);
         if (!ok) return false;
 
-        aOv.cancel();
-        aDet.cancel();
         ov.classList.remove('is-anim', 'is-active');
+        ov.style.transform = '';
+        ov.style.opacity = '';
         detail.classList.remove('is-anim');
         detail.style.transform = '';
         detail.style.opacity = '';
         return true;
       };
 
-      const zoomOutFrom = async (key: DetailKey, dur: number): Promise<boolean> => {
+      const zoomOutFrom = async (key: DetailKey, handoffToNext: boolean): Promise<boolean> => {
         const detail = stage.querySelector<HTMLElement>(`.slide[data-slide="${key}"]`);
         const anchor = findAnchorElement(stage, key);
         if (!detail || !anchor) {
@@ -273,81 +389,83 @@ export function useSpatialCamera(
           return true;
         }
         const rect = measureStageBox(anchor, stage);
-        const cam = cameraTransform(rect);
-        const th = thumbTransform(rect);
+        const ovPose = makeSpringPose(cameraPose(rect));
+        ovPoseRef.current = ovPose;
+        const detStart = makeSpringPose(IDENTITY_POSE);
+        const detTarget = thumbPose(rect);
 
         setAnimating(['overview', key]);
         ov.classList.add('is-anim', 'is-active');
         detail.classList.add('is-anim', 'is-active');
         stage.dataset.slide = 'overview';
 
-        const aOv = ov.animate(
-          [
-            { transform: cam, opacity: 0 },
-            { transform: 'translate3d(0,0,0) scale(1)', opacity: 1 },
-          ],
-          { duration: dur, easing: EASE_OUT, fill: 'forwards' },
+        // On detail->detail arcs, hand off while overview still carries pullback momentum!
+        const ok = await runSpringPair(
+          ov,
+          ovPose,
+          IDENTITY_POSE,
+          detail,
+          detStart,
+          detTarget,
+          { ...cfg, stiffness: cfg.stiffness * (handoffToNext ? 1.2 : 1.05) },
+          token,
+          handoffToNext ? (curOv, curDet) => curOv.s < 1.18 && curDet.op < 0.08 : undefined,
         );
-        const aDet = detail.animate(
-          [
-            { transform: 'translate3d(0,0,0) scale(1)', opacity: 1, offset: 0 },
-            { opacity: 0, offset: 0.65 },
-            { transform: th, opacity: 0, offset: 1 },
-          ],
-          { duration: dur, easing: EASE_OUT, fill: 'forwards' },
-        );
-
-        const ok = await runPair(aOv, aDet, token);
         if (!ok) return false;
 
-        aOv.cancel();
-        aDet.cancel();
         detail.classList.remove('is-anim', 'is-active', 'enter');
-        ov.classList.remove('is-anim');
-        ov.style.transform = '';
-        ov.style.opacity = '';
+        detail.style.transform = '';
+        detail.style.opacity = '';
+        if (!handoffToNext) {
+          ov.classList.remove('is-anim');
+          ov.style.transform = '';
+          ov.style.opacity = '';
+        }
         return true;
       };
 
-      // Case 1: Overview -> Detail
+      // Case 1: Overview -> Detail (inherits momentum if interrupting mid-flight!)
       if (from === 'overview' && target !== 'overview') {
-        if ((PILLAR_ORDER as string[]).includes(target)) {
+        if (!wasInFlight && (PILLAR_ORDER as string[]).includes(target)) {
           setSpotlightState(target as PillarKey);
-          const cont = await sleep(t.lead, token);
+          const cont = await sleep(cfg.leadMs, token);
           if (!cont) return;
         }
-        const ok = await zoomInTo(target, t.zoomIn);
+        const ok = await zoomInTo(target, wasInFlight);
         if (!ok) return;
         setSpotlightState(null);
       }
       // Case 2: Detail -> Overview
       else if (from !== 'overview' && target === 'overview') {
-        const ok = await zoomOutFrom(from, t.zoomOut);
+        const ok = await zoomOutFrom(from, false);
         if (!ok) return;
         setSpotlightState(null);
       }
-      // Case 3: Detail A -> Detail B (brief spatial pullback -> spotlight B -> dive in, ~950ms total & fully interruptible!)
+      // Case 3: Detail A -> Detail B (momentum-carrying arc through Overview!)
       else if (from !== 'overview' && target !== 'overview') {
-        const okOut = await zoomOutFrom(from, Math.round(t.zoomOut * 0.85));
+        const okOut = await zoomOutFrom(from, true);
         if (!okOut) return;
         currentRef.current = 'overview';
         setCurrent('overview');
         if ((PILLAR_ORDER as string[]).includes(target)) {
           setSpotlightState(target as PillarKey);
         }
-        const cont = await sleep(t.hopGap, token);
+        const cont = await sleep(cfg.hopGapMs, token);
         if (!cont) return;
-        const okIn = await zoomInTo(target, t.hopIn);
+        const okIn = await zoomInTo(target, true);
         if (!okIn) return;
         setSpotlightState(null);
       }
 
       if (genRef.current !== token) return;
+      ovPoseRef.current = makeSpringPose(IDENTITY_POSE);
+      inFlightRef.current = false;
       currentRef.current = target;
       setAnimating([]);
       setCurrent(target);
       setIsZooming(false);
-      // Enforce strict single-active-slide DOM invariant after every settled transition
+
+      // Enforce strict single-active-slide DOM invariant after every settled spring
       stage.dataset.slide = target;
       stage.querySelectorAll<HTMLElement>('.slide').forEach((el) => {
         const isTarget = el.dataset.slide === target;
@@ -358,12 +476,13 @@ export function useSpatialCamera(
       });
       options.onSlideCommit?.(target);
     },
-    [cancelInFlight, isZooming, options, runPair, setSlideActiveDom, sleep, stageRef],
+    [cancelInFlight, options, runSpringPair, setSlideActiveDom, sleep, stageRef],
   );
 
   // Ensure initial DOM active state is synced on mount
   useEffect(() => {
     setSlideActiveDom(options.initialSlide, false, 0);
+    return () => cancelInFlight(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -13,9 +13,13 @@ interface DeckChromeProps {
   paused: boolean;
   speed: CameraSpeed;
   staticMode: boolean;
+  traceActive: boolean;
+  gaOnly: boolean;
   onNavigate: (target: SlideKey) => void;
   onOpenTour: () => void;
   onOpenPalette: () => void;
+  onToggleTrace: () => void;
+  onToggleGaOnly: () => void;
   onTogglePause: () => void;
   onToggleSpeed: () => void;
   onToggleFullscreen: () => void;
@@ -37,9 +41,13 @@ export function DeckChrome({
   paused,
   speed,
   staticMode,
+  traceActive,
+  gaOnly,
   onNavigate,
   onOpenTour,
   onOpenPalette,
+  onToggleTrace,
+  onToggleGaOnly,
   onTogglePause,
   onToggleSpeed,
   onToggleFullscreen,
@@ -210,14 +218,32 @@ export function DeckChrome({
             Search
             <kbd>K</kbd>
           </button>
+          <button
+            type="button"
+            className={`hud-btn${traceActive ? ' active' : ''}`}
+            onClick={onToggleTrace}
+            title="Simulate a live enterprise query across Copilot, Work/Fabric/Foundry IQ & Agent 365 (Q)"
+          >
+            Trace
+            <kbd>Q</kbd>
+          </button>
+          <button
+            type="button"
+            className={`hud-btn${gaOnly ? ' active' : ''}`}
+            onClick={onToggleGaOnly}
+            title="Highlight Production GA Ignite items & dim Preview items (G)"
+          >
+            GA lens
+            <kbd>G</kbd>
+          </button>
           <i className="hud-sep" />
           <button
             type="button"
             className={`hud-btn${speed === 'cinematic' ? ' active' : ''}`}
             onClick={onToggleSpeed}
-            title="Toggle camera speed between Fast (snappy) and Cinematic (keynote)"
+            title="Toggle spring physics between Fast and Cinematic glide"
           >
-            {speed === 'fast' ? 'Fast zoom' : 'Cinematic'}
+            {speed === 'fast' ? 'Fast spring' : 'Cinematic'}
           </button>
           <button
             type="button"

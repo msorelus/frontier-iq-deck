@@ -1,25 +1,40 @@
 /* Additional visual polish, compositor-only animations, interactive micro-explorations, Command Palette & Presenter HUD */
 
+/* OGL WebGL2 color-morphing contour backdrop */
+.shader-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  pointer-events: none;
+  z-index: 0;
+}
+
 /* Pre-softened multi-stop ambient glows (replaces runtime filter: blur(90px)) */
 .glow.g1 {
   width: 1180px;
   height: 1180px;
-  background: radial-gradient(circle, rgba(176, 124, 255, 0.34) 0%, rgba(176, 124, 255, 0.14) 35%, transparent 70%);
+  background: radial-gradient(circle, rgba(176, 124, 255, 0.24) 0%, rgba(176, 124, 255, 0.09) 35%, transparent 70%);
 }
 .glow.g2 {
   width: 1100px;
   height: 1100px;
-  background: radial-gradient(circle, rgba(47, 214, 160, 0.28) 0%, rgba(20, 169, 196, 0.11) 38%, transparent 70%);
+  background: radial-gradient(circle, rgba(47, 214, 160, 0.20) 0%, rgba(20, 169, 196, 0.08) 38%, transparent 70%);
 }
 .glow.g3 {
   width: 1120px;
   height: 1120px;
-  background: radial-gradient(circle, rgba(60, 196, 245, 0.28) 0%, rgba(43, 127, 255, 0.11) 38%, transparent 70%);
+  background: radial-gradient(circle, rgba(60, 196, 245, 0.20) 0%, rgba(43, 127, 255, 0.08) 38%, transparent 70%);
 }
 .glow.g4 {
   width: 1080px;
   height: 1080px;
-  background: radial-gradient(circle, rgba(242, 123, 181, 0.28) 0%, rgba(255, 154, 122, 0.10) 38%, transparent 70%);
+  background: radial-gradient(circle, rgba(242, 123, 181, 0.20) 0%, rgba(255, 154, 122, 0.07) 38%, transparent 70%);
+}
+
+/* Ensure zero SVG blur filter overhead on Bezier wires */
+.wire-glow {
+  filter: none !important;
 }
 
 /* Ambient starfield canvas */
@@ -29,8 +44,8 @@
   width: 1920px;
   height: 1080px;
   pointer-events: none;
-  z-index: 0;
-  opacity: 0.72;
+  z-index: 1;
+  opacity: 0.62;
 }
 
 /* GPU-composited wire particle canvas sitting cleanly over SVG wires */
@@ -71,7 +86,7 @@
   opacity: 1;
 }
 .card:hover {
-  transform: translateY(-6px) scale(1.012);
+  transform: perspective(950px) translateY(-6px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) scale(1.012);
   border-color: color-mix(in srgb, var(--c1) 72%, rgba(255, 255, 255, 0.25));
   box-shadow:
     0 24px 48px -20px color-mix(in srgb, var(--c1) 46%, rgba(0, 0, 0, 0.8)),
@@ -82,26 +97,11 @@
   transform: translateY(-2px) scale(0.996);
 }
 
-/* Hover pre-highlight on tiles */
-.tile {
-  transition:
-    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.24s ease,
-    box-shadow 0.24s ease,
-    opacity 0.32s ease,
-    background 0.24s ease;
-}
-.tile:hover {
-  transform: translateY(-3px);
-  border-color: color-mix(in srgb, var(--c1) 75%, #fff);
-  box-shadow: 0 10px 26px -10px color-mix(in srgb, var(--c1) 60%, transparent);
-}
-
 /* Subtle spotlight prompt badge when brushing-and-linking on overview */
 .spotlight-banner {
   position: absolute;
   left: 50%;
-  top: 416px;
+  top: 462px;
   transform: translateX(-50%);
   z-index: 25;
   display: inline-flex;
@@ -504,3 +504,339 @@
 #stage.is-static .presenter-hud {
   display: none;
 }
+
+/* Re-instate tile hover polish */
+.tile {
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.24s ease,
+    box-shadow 0.24s ease,
+    opacity 0.32s ease,
+    background 0.24s ease;
+}
+.tile:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--c1) 75%, #fff);
+  box-shadow: 0 10px 26px -10px color-mix(in srgb, var(--c1) 60%, transparent);
+}
+
+/* Overview title row + Simulate Live Query trigger */
+.title-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 8px;
+}
+.title-sub-row .subtitle {
+  margin-top: 0;
+}
+
+/* Keep legal attribution clear of bottom-left Presenter HUD at all viewport widths */
+.legal {
+  left: 640px !important;
+  right: 280px !important;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trace-trigger {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: #E7ECFA;
+  background: rgba(16, 20, 40, 0.78);
+  border: 1px solid rgba(110, 139, 245, 0.48);
+  box-shadow: 0 8px 22px -10px rgba(110, 139, 245, 0.65);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s, background 0.2s;
+}
+.trace-trigger:hover {
+  transform: translateY(-1px);
+  background: rgba(110, 139, 245, 0.22);
+  border-color: #9EB8FF;
+  color: #fff;
+}
+.trace-trigger .trace-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3EC5B0;
+  box-shadow: 0 0 10px #3EC5B0;
+  animation: tracePulse 2.1s ease-in-out infinite;
+}
+.trace-trigger kbd {
+  font-family: inherit;
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #C7D2EE;
+}
+@keyframes tracePulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.38); opacity: 0.62; }
+}
+
+/* Live 5-Hop Enterprise Query Trace Console (fits cleanly in y=444..524 between #hub and #cards) */
+.trace-bar {
+  position: absolute;
+  left: 50%;
+  top: 444px;
+  transform: translateX(-50%);
+  width: min(1240px, 92%);
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 16px 10px;
+  border-radius: 16px;
+  background: rgba(10, 12, 24, 0.90);
+  border: 1px solid color-mix(in srgb, var(--hop-c, #6E8BF5) 58%, rgba(255, 255, 255, 0.14));
+  box-shadow:
+    0 18px 42px -16px rgba(0, 0, 0, 0.9),
+    0 0 30px -10px color-mix(in srgb, var(--hop-c, #6E8BF5) 65%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  animation: fadeDown 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.trace-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+.trace-pill-label {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #090B15;
+  background: linear-gradient(90deg, #3EC5B0, #9EB8FF);
+}
+.trace-query {
+  font-size: 13px;
+  font-weight: 600;
+  color: #F2F5FF;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trace-steps {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.trace-step {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px 3px 6px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #9DA7C4;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: all 0.2s ease;
+}
+.trace-step em {
+  font-style: normal;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #E2E7F7;
+}
+.trace-step.is-done {
+  color: #D5DCF0;
+  border-color: color-mix(in srgb, var(--hc, #6E8BF5) 35%, rgba(255, 255, 255, 0.12));
+}
+.trace-step.is-cur {
+  color: #fff;
+  background: color-mix(in srgb, var(--hc, #6E8BF5) 26%, rgba(255, 255, 255, 0.05));
+  border-color: var(--hc, #6E8BF5);
+  box-shadow: 0 0 14px -4px var(--hc, #6E8BF5);
+}
+.trace-step.is-cur em {
+  background: var(--hc, #6E8BF5);
+  color: #080A14;
+  font-weight: 700;
+}
+.trace-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.trace-copy {
+  font-size: 13px;
+  color: #D8DEF2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.trace-copy strong {
+  color: #fff;
+}
+.trace-ev {
+  margin-left: 10px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  color: color-mix(in srgb, var(--hop-c, #6E8BF5) 68%, #E6ECFA);
+  font-size: 12px;
+}
+.trace-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.tr-btn {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  padding: 3px 10px 4px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #D2D9EE;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: background 0.16s, color 0.16s, transform 0.16s;
+}
+.tr-btn:hover {
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+}
+.tr-primary {
+  background: linear-gradient(90deg, #BFE6F4, #E4DAFF);
+  color: #090B15;
+  border-color: transparent;
+}
+.tr-primary:hover {
+  filter: brightness(1.07);
+  color: #090B15;
+  transform: translateY(-1px);
+}
+.tr-close {
+  padding: 2px 8px 4px;
+  font-size: 14px;
+}
+
+/* Active & Dimmed States during Live Query Trace */
+.overview.is-tracing .card.trace-dim,
+.overview.is-tracing .tile.trace-dim,
+.overview.is-tracing .side.trace-dim {
+  opacity: 0.28;
+  filter: saturate(0.45);
+}
+.overview.is-tracing .card.trace-on {
+  opacity: 1;
+  border-color: var(--c1);
+  box-shadow:
+    0 0 0 1.5px var(--c1),
+    0 22px 48px -16px color-mix(in srgb, var(--c1) 62%, rgba(0, 0, 0, 0.85));
+}
+.overview.is-tracing .tile.trace-on {
+  opacity: 1;
+  background: color-mix(in srgb, var(--c1) 18%, rgba(255, 255, 255, 0.04));
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 1.5px var(--c1), 0 0 24px -6px var(--c1);
+}
+.overview.is-tracing .side.trace-on {
+  opacity: 1;
+  border-radius: 22px;
+  background: radial-gradient(ellipse at center, rgba(130, 174, 255, 0.18), transparent 72%);
+  box-shadow: inset 0 0 0 1.5px rgba(143, 180, 255, 0.65), 0 0 36px -10px rgba(111, 168, 255, 0.7);
+}
+
+/* GA-Only Ignite Lens inside Detail Slides */
+.ig-lens-pill {
+  all: unset;
+  box-sizing: border-box;
+  margin-left: auto;
+  margin-right: 8px;
+  cursor: pointer;
+  padding: 2px 9px 3px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #B9C4DE;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: all 0.2s ease;
+}
+.ig-lens-pill:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+.ig-lens-pill.on {
+  color: #D7FFF0;
+  background: rgba(47, 214, 160, 0.2);
+  border-color: rgba(47, 214, 160, 0.7);
+  box-shadow: 0 0 14px -4px rgba(47, 214, 160, 0.8);
+}
+.ig-list li {
+  transition: opacity 0.26s ease, transform 0.26s ease, border-color 0.26s ease, box-shadow 0.26s ease;
+}
+.ig-list li.is-lens-dim {
+  opacity: 0.24;
+  filter: saturate(0.35);
+}
+.ig-list li.is-lens-dim:hover {
+  opacity: 0.88;
+  filter: none;
+}
+.ig-list li.is-lens-ga {
+  border-color: rgba(47, 214, 160, 0.58) !important;
+  background: rgba(47, 214, 160, 0.09) !important;
+  box-shadow: 0 0 0 1px rgba(47, 214, 160, 0.28), 0 8px 20px -12px rgba(47, 214, 160, 0.55);
+}
+
+/* Choreographed Detail Entrance Cascade (snappy staggered arrival after spring zoom lands) */
+@keyframes detailCascade {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+.slide.detail.enter .d-title {
+  animation: detailCascade 0.42s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--zd, 0.14s) + 0.00s) both;
+}
+.slide.detail.enter .d-lede {
+  animation: detailCascade 0.44s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--zd, 0.14s) + 0.05s) both;
+}
+.slide.detail.enter .d-main {
+  animation: detailCascade 0.48s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--zd, 0.14s) + 0.10s) both;
+}
+.slide.detail.enter .ignite {
+  animation: detailCascade 0.50s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--zd, 0.14s) + 0.16s) both;
+}
+.slide.detail.enter .d-foot {
+  animation: detailCascade 0.44s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--zd, 0.14s) + 0.20s) both;
+}
+

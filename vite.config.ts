@@ -16,6 +16,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           react: ['react', 'react-dom'],
+          ogl: ['ogl'],
           sprite: ['./src/assets/sprite.svg?raw'],
           data: ['./src/data/deckData.ts'],
         },

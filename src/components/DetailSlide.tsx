@@ -17,17 +17,29 @@ interface DetailSlideProps {
   data: DetailSlideData;
   active: boolean;
   animating: boolean;
+  gaOnly: boolean;
+  onToggleGaOnly: () => void;
   highlightedIgniteTitle: string | null;
+}
+
+function isGaItem(statusClass: string, status: string): boolean {
+  const sc = statusClass.toLowerCase();
+  const s = status.toLowerCase();
+  return sc === 'ga' || s === 'ga' || s.startsWith('ga ') || s.includes('generally available');
 }
 
 export function DetailSlide({
   data,
   active,
   animating,
+  gaOnly,
+  onToggleGaOnly,
   highlightedIgniteTitle,
 }: DetailSlideProps) {
   const mainRef = useRef<HTMLDivElement | null>(null);
   const [activeNote, setActiveNote] = useState<string | null>(null);
+  const gaCount = data.igniteItems.filter((it) => isGaItem(it.statusClass, it.status)).length;
+  const previewCount = data.igniteItems.length - gaCount;
 
   // Reset interactive diagram highlights whenever leaving a slide
   useEffect(() => {
@@ -236,12 +248,20 @@ export function DetailSlide({
         dangerouslySetInnerHTML={{ __html: data.mainHtml }}
       />
 
-      <aside className="ignite">
+      <aside className={`ignite${gaOnly ? ' is-ga-lens' : ''}`}>
         <div className="ig-head">
           <span className="ig-badge">
             <i />
             Ignite 2026
           </span>
+          <button
+            type="button"
+            className={`ig-lens-pill${gaOnly ? ' on' : ''}`}
+            onClick={onToggleGaOnly}
+            title="Highlight production GA items & dim Preview announcements (G)"
+          >
+            {gaOnly ? `GA lens: ${gaCount} GA` : `${gaCount} GA · ${previewCount} Preview`}
+          </button>
           <span className="ig-date">{data.igniteDate}</span>
         </div>
         <h4 dangerouslySetInnerHTML={{ __html: data.igniteHeadingHtml }} />
@@ -250,14 +270,21 @@ export function DetailSlide({
             const isHit =
               highlightedIgniteTitle !== null &&
               item.title.toLowerCase() === highlightedIgniteTitle.toLowerCase();
+            const isGa = isGaItem(item.statusClass, item.status);
             let host = 'microsoft.com';
             try {
               host = new URL(item.href).hostname.replace(/^www\./, '');
             } catch {
               // ignore invalid URL
             }
+            const itemClasses = [
+              isHit ? 'is-search-hit' : '',
+              gaOnly ? (isGa ? 'is-lens-ga' : 'is-lens-dim') : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
             return (
-              <li key={item.title} className={isHit ? 'is-search-hit' : undefined}>
+              <li key={item.title} className={itemClasses || undefined}>
                 <b>
                   {item.href ? (
                     <a

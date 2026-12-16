@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback, type RefObject } from 'react';
 import { PILLAR_META, PILLAR_ORDER, type PillarKey } from '../data/deckData';
+import type { QueryHop } from '../data/queryTrace';
 import { STAGE_W, STAGE_H, measureStageBox } from '../engine/useStageScale';
 
 interface BezierWire {
@@ -47,6 +48,7 @@ interface WireCanvasProps {
   stageRef: RefObject<HTMLDivElement | null>;
   spotlight: PillarKey | null;
   hovered: PillarKey | null;
+  traceHop: QueryHop | null;
   paused: boolean;
   active: boolean;
 }
@@ -60,6 +62,7 @@ export function WireCanvas({
   stageRef,
   spotlight,
   hovered,
+  traceHop,
   paused,
   active,
 }: WireCanvasProps) {
@@ -68,12 +71,17 @@ export function WireCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wiresRef = useRef<BezierWire[]>([]);
   const sideRef = useRef<SideLink[]>([]);
-  const focusRef = useRef<{ spotlight: PillarKey | null; hovered: PillarKey | null }>({
+  const focusRef = useRef<{
+    spotlight: PillarKey | null;
+    hovered: PillarKey | null;
+    traceHop: QueryHop | null;
+  }>({
     spotlight,
     hovered,
+    traceHop,
   });
 
-  focusRef.current = { spotlight, hovered };
+  focusRef.current = { spotlight, hovered, traceHop };
 
   const recompute = useCallback(() => {
     const stage = stageRef.current;
@@ -185,24 +193,25 @@ export function WireCanvas({
       if (!document.hidden) {
         const elapsed = (now - start) / 1000;
         ctx.clearRect(0, 0, STAGE_W, STAGE_H);
-        const { spotlight: sp, hovered: hv } = focusRef.current;
+        const { spotlight: sp, hovered: hv, traceHop: hop } = focusRef.current;
 
-        // 5 vertical IQ Bezier cables (3 particles per cable, flowing card -> Your IQ)
+        // 5 vertical IQ Bezier cables (card -> Your IQ)
         for (let wi = 0; wi < wiresRef.current.length; wi++) {
           const w = wiresRef.current[wi];
-          const isFocused = sp === w.iq || hv === w.iq;
-          const isDim = sp !== null && sp !== w.iq;
-          const speed = isFocused ? 0.42 : 0.27;
-          const count = isFocused ? 4 : 2;
-          const baseAlpha = isDim ? 0.14 : isFocused ? 0.98 : 0.78;
+          const isTraceWire = hop?.pillar === w.iq;
+          const isFocused = isTraceWire || sp === w.iq || hv === w.iq;
+          const isDim =
+            (hop !== null && !isTraceWire) || (hop === null && sp !== null && sp !== w.iq);
+          const speed = isTraceWire ? 0.64 : isFocused ? 0.42 : 0.27;
+          const count = isTraceWire ? 6 : isFocused ? 4 : 2;
+          const baseAlpha = isDim ? 0.14 : isFocused ? 1 : 0.78;
 
           for (let pi = 0; pi < count; pi++) {
             const t = (elapsed * speed + pi / count + wi * 0.17) % 1;
             const fade = Math.sin(t * Math.PI);
             const [px, py] = evalCubic(w, t);
-            const radius = isFocused ? 4.4 : 3.2;
+            const radius = isTraceWire ? 5.2 : isFocused ? 4.4 : 3.2;
 
-            // Soft colored halo
             const grad = ctx.createRadialGradient(px, py, 0, px, py, radius * 3.8);
             grad.addColorStop(0, '#FFFFFF');
             grad.addColorStop(0.35, w.c1);
@@ -213,7 +222,6 @@ export function WireCanvas({
             ctx.arc(px, py, radius * 3.8, 0, Math.PI * 2);
             ctx.fill();
 
-            // Crisp bright core
             ctx.fillStyle = '#FFFFFF';
             ctx.beginPath();
             ctx.arc(px, py, radius * 0.72, 0, Math.PI * 2);
@@ -224,23 +232,31 @@ export function WireCanvas({
         // Bidirectional side links (Copilot <-> Hub <-> Agent 365)
         for (let si = 0; si < sideRef.current.length; si++) {
           const s = sideRef.current[si];
-          const dim = sp !== null ? 0.25 : 0.82;
+          const isTraceSide =
+            (si === 0 && hop?.side === 'left') || (si === 1 && hop?.side === 'right');
+          const dim = isTraceSide ? 1 : hop !== null || sp !== null ? 0.2 : 0.82;
+          const bursts = isTraceSide ? 3 : 1;
+          const spd = isTraceSide ? 0.75 : 0.45;
           for (const dir of [1, -1] as const) {
-            const raw = (elapsed * 0.45 + si * 0.35 + (dir === -1 ? 0.5 : 0)) % 1;
-            const t = dir === 1 ? raw : 1 - raw;
-            const px = s.x0 + (s.x1 - s.x0) * t;
-            const py = s.y0 + (dir === 1 ? -7 : 7);
-            const fade = Math.sin(raw * Math.PI);
+            for (let b = 0; b < bursts; b++) {
+              const raw =
+                (elapsed * spd + b / bursts + si * 0.35 + (dir === -1 ? 0.5 : 0)) % 1;
+              const t = dir === 1 ? raw : 1 - raw;
+              const px = s.x0 + (s.x1 - s.x0) * t;
+              const py = s.y0 + (dir === 1 ? -7 : 7);
+              const fade = Math.sin(raw * Math.PI);
+              const rad = isTraceSide ? 13 : 9;
 
-            const grad = ctx.createRadialGradient(px, py, 0, px, py, 9);
-            grad.addColorStop(0, '#FFFFFF');
-            grad.addColorStop(0.45, dir === 1 ? s.c1 : s.c2);
-            grad.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.globalAlpha = fade * dim;
-            ctx.fillStyle = grad;
-            ctx.beginPath();
-            ctx.arc(px, py, 9, 0, Math.PI * 2);
-            ctx.fill();
+              const grad = ctx.createRadialGradient(px, py, 0, px, py, rad);
+              grad.addColorStop(0, '#FFFFFF');
+              grad.addColorStop(0.45, dir === 1 ? s.c1 : s.c2);
+              grad.addColorStop(1, 'rgba(0,0,0,0)');
+              ctx.globalAlpha = fade * dim;
+              ctx.fillStyle = grad;
+              ctx.beginPath();
+              ctx.arc(px, py, rad, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         }
         ctx.globalAlpha = 1;
@@ -273,21 +289,24 @@ export function WireCanvas({
         </defs>
         <g id="wire-layer">
           {wires.map((w) => {
-            const isOn = spotlight === w.iq || hovered === w.iq;
+            const isTraceOn = traceHop?.pillar === w.iq;
+            const isOn = isTraceOn || spotlight === w.iq || hovered === w.iq;
+            const isDim =
+              (traceHop !== null && !isTraceOn) ||
+              (traceHop === null && spotlight !== null && spotlight !== w.iq);
             return (
               <g
                 key={w.iq}
                 className={`wire${isOn ? ' on' : ''}`}
                 data-iq={w.iq}
-                style={{ opacity: spotlight && spotlight !== w.iq ? 0.16 : isOn ? 1 : 0.85 }}
+                style={{ opacity: isDim ? 0.16 : isOn ? 1 : 0.85 }}
               >
-                {/* Wide translucent outer glow stroke (zero SVG blur filter cost!) */}
                 <path
                   className="wire-glow"
                   d={w.d}
                   stroke={`url(#wg-${w.iq})`}
-                  strokeWidth={isOn ? 13 : 9}
-                  strokeOpacity={isOn ? 0.24 : 0.13}
+                  strokeWidth={isTraceOn ? 16 : isOn ? 13 : 9}
+                  strokeOpacity={isTraceOn ? 0.34 : isOn ? 0.24 : 0.13}
                   fill="none"
                   strokeLinecap="round"
                 />
@@ -295,7 +314,7 @@ export function WireCanvas({
                   className="wire-main"
                   d={w.d}
                   stroke={`url(#wg-${w.iq})`}
-                  strokeWidth={isOn ? 3.2 : 2.2}
+                  strokeWidth={isTraceOn ? 3.8 : isOn ? 3.2 : 2.2}
                   fill="none"
                   strokeLinecap="round"
                 />
@@ -303,58 +322,61 @@ export function WireCanvas({
                   className="wire-flow"
                   d={w.d}
                   stroke="#FFFFFF"
-                  strokeOpacity={isOn ? 0.72 : 0.36}
-                  strokeWidth={isOn ? 2.2 : 1.5}
+                  strokeOpacity={isTraceOn ? 0.9 : isOn ? 0.72 : 0.36}
+                  strokeWidth={isTraceOn ? 2.5 : isOn ? 2.2 : 1.5}
                   fill="none"
                 />
-                {/* Terminal anchor dots */}
-                <circle cx={w.x0} cy={w.y0} r={isOn ? 5 : 4} fill={w.c1} />
-                <circle cx={w.x1} cy={w.y1} r={isOn ? 4.5 : 3.5} fill={w.c2} />
+                <circle cx={w.x0} cy={w.y0} r={isOn ? 5.2 : 4} fill={w.c1} />
+                <circle cx={w.x1} cy={w.y1} r={isOn ? 4.8 : 3.5} fill={w.c2} />
               </g>
             );
           })}
         </g>
         <g id="side-layer">
-          {sideLinks.map((s, idx) => (
-            <g key={idx} opacity={spotlight ? 0.28 : 0.85}>
-              {/* Upper forward track */}
-              <line
-                x1={s.x0}
-                y1={s.y0 - 7}
-                x2={s.x1}
-                y2={s.y1 - 7}
-                stroke={s.c1}
-                strokeWidth="1.6"
-                strokeOpacity="0.5"
-              />
-              <path
-                d={`M${s.x1 - 7} ${s.y1 - 12} L${s.x1} ${s.y1 - 7} L${s.x1 - 7} ${s.y1 - 2}`}
-                fill="none"
-                stroke={s.c1}
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              {/* Lower return track */}
-              <line
-                x1={s.x0}
-                y1={s.y0 + 7}
-                x2={s.x1}
-                y2={s.y1 + 7}
-                stroke={s.c2}
-                strokeWidth="1.6"
-                strokeOpacity="0.5"
-              />
-              <path
-                d={`M${s.x0 + 7} ${s.y0 + 2} L${s.x0} ${s.y0 + 7} L${s.x0 + 7} ${s.y0 + 12}`}
-                fill="none"
-                stroke={s.c2}
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </g>
-          ))}
+          {sideLinks.map((s, idx) => {
+            const isTraceSide =
+              (idx === 0 && traceHop?.side === 'left') ||
+              (idx === 1 && traceHop?.side === 'right');
+            const op = isTraceSide ? 1 : traceHop || spotlight ? 0.24 : 0.85;
+            return (
+              <g key={idx} opacity={op}>
+                <line
+                  x1={s.x0}
+                  y1={s.y0 - 7}
+                  x2={s.x1}
+                  y2={s.y1 - 7}
+                  stroke={s.c1}
+                  strokeWidth={isTraceSide ? 2.6 : 1.6}
+                  strokeOpacity={isTraceSide ? 0.95 : 0.5}
+                />
+                <path
+                  d={`M${s.x1 - 7} ${s.y1 - 12} L${s.x1} ${s.y1 - 7} L${s.x1 - 7} ${s.y1 - 2}`}
+                  fill="none"
+                  stroke={s.c1}
+                  strokeWidth={isTraceSide ? 2.4 : 1.8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <line
+                  x1={s.x0}
+                  y1={s.y0 + 7}
+                  x2={s.x1}
+                  y2={s.y1 + 7}
+                  stroke={s.c2}
+                  strokeWidth={isTraceSide ? 2.6 : 1.6}
+                  strokeOpacity={isTraceSide ? 0.95 : 0.5}
+                />
+                <path
+                  d={`M${s.x0 + 7} ${s.y0 + 2} L${s.x0} ${s.y0 + 7} L${s.x0 + 7} ${s.y0 + 12}`}
+                  fill="none"
+                  stroke={s.c2}
+                  strokeWidth={isTraceSide ? 2.4 : 1.8}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </g>
+            );
+          })}
         </g>
       </svg>
       <canvas ref={canvasRef} className="wire-particles-canvas" aria-hidden="true" />

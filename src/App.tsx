@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DETAIL_SLIDES,
+  PILLAR_META,
   PILLAR_ORDER,
   SLIDE_LABELS,
   SLIDE_ORDER,
@@ -8,9 +9,11 @@ import {
   type PillarKey,
   type SlideKey,
 } from './data/deckData';
+import { QUERY_HOPS } from './data/queryTrace';
 import { useStageScale } from './engine/useStageScale';
 import { useSpatialCamera } from './engine/useSpatialCamera';
 import { SpriteDefs } from './components/SpriteDefs';
+import { ShaderBackdrop } from './components/ShaderBackdrop';
 import { AmbientCanvas } from './components/AmbientCanvas';
 import { OverviewSlide } from './components/OverviewSlide';
 import { DetailSlide } from './components/DetailSlide';
@@ -47,6 +50,9 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
   const [highlightedIgnite, setHighlightedIgnite] = useState<string | null>(null);
+  const [traceIndex, setTraceIndex] = useState<number | null>(null);
+  const [tracePlaying, setTracePlaying] = useState(false);
+  const [gaOnly, setGaOnly] = useState(false);
 
   useStageScale(stageRef);
 
@@ -113,6 +119,61 @@ export function App() {
     }
   }, []);
 
+  const traceHop =
+    camera.current === 'overview' && traceIndex !== null
+      ? (QUERY_HOPS[traceIndex] ?? null)
+      : null;
+
+  const startTrace = useCallback(() => {
+    camera.setSpotlight(null);
+    setTraceIndex(0);
+    setTracePlaying(true);
+    if (camera.current !== 'overview') {
+      void camera.go('overview');
+    }
+  }, [camera]);
+
+  const stopTrace = useCallback(() => {
+    setTraceIndex(null);
+    setTracePlaying(false);
+  }, []);
+
+  const toggleTrace = useCallback(() => {
+    if (traceIndex !== null) {
+      stopTrace();
+    } else {
+      startTrace();
+    }
+  }, [startTrace, stopTrace, traceIndex]);
+
+  // Auto-advance active enterprise query trace while on overview
+  useEffect(() => {
+    if (traceIndex === null || !tracePlaying || camera.current !== 'overview') return;
+    const id = window.setInterval(() => {
+      setTraceIndex((prev) => (prev === null ? null : (prev + 1) % QUERY_HOPS.length));
+    }, 3400);
+    return () => window.clearInterval(id);
+  }, [camera.current, traceIndex, tracePlaying]);
+
+  // Derive live WebGL contour shader accent + glow from active slide / spotlight / query hop
+  const shaderAccent = useMemo(() => {
+    if (traceHop) return traceHop.accent;
+    if (camera.current === 'overview' && camera.spotlight) {
+      return PILLAR_META[camera.spotlight].c1;
+    }
+    if (camera.current !== 'overview') {
+      return DETAIL_SLIDES[camera.current].c1;
+    }
+    return '#6E8BF5';
+  }, [camera.current, camera.spotlight, traceHop]);
+
+  const shaderGlow = useMemo(() => {
+    if (traceHop) return 1.28;
+    if (camera.spotlight) return 1.18;
+    if (camera.current !== 'overview') return 1.06;
+    return 0.94;
+  }, [camera.current, camera.spotlight, traceHop]);
+
   // Presenter keyboard & clicker shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -138,6 +199,18 @@ export function App() {
         return;
       }
 
+      if (e.key.toLowerCase() === 'q') {
+        e.preventDefault();
+        toggleTrace();
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        setGaOnly((v) => !v);
+        return;
+      }
+
       if (e.key.toLowerCase() === 'm') {
         e.preventDefault();
         setPaused((p) => !p);
@@ -152,7 +225,9 @@ export function App() {
 
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (camera.current !== 'overview') {
+        if (camera.current === 'overview' && traceIndex !== null) {
+          stopTrace();
+        } else if (camera.current !== 'overview') {
           setHighlightedIgnite(null);
           void camera.go('overview');
         } else if (camera.spotlight) {
@@ -179,11 +254,18 @@ export function App() {
         return;
       }
 
-      // Enter while spotlighting on overview dives straight into that pillar!
-      if (e.key === 'Enter' && camera.current === 'overview' && camera.spotlight) {
-        e.preventDefault();
-        void camera.go(camera.spotlight);
-        return;
+      // Enter while tracing or spotlighting on overview dives straight into that pillar!
+      if (e.key === 'Enter' && camera.current === 'overview') {
+        if (traceHop) {
+          e.preventDefault();
+          void camera.go(traceHop.targetSlide);
+          return;
+        }
+        if (camera.spotlight) {
+          e.preventDefault();
+          void camera.go(camera.spotlight);
+          return;
+        }
       }
 
       if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
@@ -206,10 +288,13 @@ export function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [aboutOpen, camera, paletteOpen, toggleFullscreen, tourOpen]);
+  }, [aboutOpen, camera, paletteOpen, stopTrace, toggleFullscreen, toggleTrace, tourOpen, traceHop, traceIndex]);
 
   const handleNavigate = useCallback(
     (target: SlideKey, highlightTitle?: string | null) => {
+      if (target !== 'overview') {
+        setTracePlaying(false);
+      }
       setHighlightedIgnite(highlightTitle ?? null);
       void camera.go(target);
     },
@@ -232,6 +317,11 @@ export function App() {
 
       <div id="stage" ref={stageRef} className={stageClasses} data-slide={camera.current}>
         <div className="bg">
+          <ShaderBackdrop
+            accentHex={shaderAccent}
+            glow={shaderGlow}
+            paused={paused || init.staticMode}
+          />
           <div className="glow g1" />
           <div className="glow g2" />
           <div className="glow g3" />
@@ -245,9 +335,22 @@ export function App() {
           active={camera.current === 'overview'}
           animating={camera.animating.includes('overview')}
           spotlight={camera.spotlight}
+          traceHop={traceHop}
+          traceIndex={traceIndex}
+          tracePlaying={tracePlaying}
           paused={paused || camera.isZooming}
           onToggleSpotlight={camera.toggleSpotlight}
           onClearSpotlight={() => camera.setSpotlight(null)}
+          onStartTrace={startTrace}
+          onStopTrace={stopTrace}
+          onToggleTracePlay={() => setTracePlaying((p) => !p)}
+          onNextTrace={() =>
+            setTraceIndex((prev) => (prev === null ? 0 : (prev + 1) % QUERY_HOPS.length))
+          }
+          onSelectTrace={(idx) => {
+            setTraceIndex(idx);
+            setTracePlaying(false);
+          }}
           onNavigate={(dest) => handleNavigate(dest, null)}
         />
 
@@ -257,6 +360,8 @@ export function App() {
             data={DETAIL_SLIDES[key]}
             active={camera.current === key}
             animating={camera.animating.includes(key)}
+            gaOnly={gaOnly}
+            onToggleGaOnly={() => setGaOnly((v) => !v)}
             highlightedIgniteTitle={camera.current === key ? highlightedIgnite : null}
           />
         ))}
@@ -266,9 +371,13 @@ export function App() {
           paused={paused}
           speed={camera.speed}
           staticMode={init.staticMode}
+          traceActive={traceIndex !== null}
+          gaOnly={gaOnly}
           onNavigate={(dest) => handleNavigate(dest, null)}
           onOpenTour={() => setTourOpen(true)}
           onOpenPalette={() => setPaletteOpen(true)}
+          onToggleTrace={toggleTrace}
+          onToggleGaOnly={() => setGaOnly((v) => !v)}
           onTogglePause={() => setPaused((p) => !p)}
           onToggleSpeed={() =>
             camera.setSpeed(camera.speed === 'fast' ? 'cinematic' : 'fast')

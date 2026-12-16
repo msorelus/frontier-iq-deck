@@ -6,6 +6,7 @@ import {
   type PillarKey,
   type SlideKey,
 } from '../data/deckData';
+import { QUERY_HOPS, SAMPLE_QUERY, type QueryHop } from '../data/queryTrace';
 import { WireCanvas } from './WireCanvas';
 
 interface OverviewSlideProps {
@@ -13,17 +14,36 @@ interface OverviewSlideProps {
   active: boolean;
   animating: boolean;
   spotlight: PillarKey | null;
+  traceHop: QueryHop | null;
+  traceIndex: number | null;
+  tracePlaying: boolean;
   paused: boolean;
   onToggleSpotlight: (k: PillarKey) => void;
   onClearSpotlight: () => void;
+  onStartTrace: () => void;
+  onStopTrace: () => void;
+  onToggleTracePlay: () => void;
+  onNextTrace: () => void;
+  onSelectTrace: (idx: number) => void;
   onNavigate: (target: SlideKey) => void;
 }
 
 function handleCardMouseMove(e: MouseEvent<HTMLElement>) {
   const el = e.currentTarget;
   const r = el.getBoundingClientRect();
-  el.style.setProperty('--mx', `${((e.clientX - r.left) / r.width) * 100}%`);
-  el.style.setProperty('--my', `${((e.clientY - r.top) / r.height) * 100}%`);
+  const px = (e.clientX - r.left) / Math.max(r.width, 1);
+  const py = (e.clientY - r.top) / Math.max(r.height, 1);
+  el.style.setProperty('--mx', `${px * 100}%`);
+  el.style.setProperty('--my', `${py * 100}%`);
+  // Gentle 3D tilt only while hovered — rest state stays at 0deg so Bezier anchors remain pixel-locked
+  el.style.setProperty('--rx', `${((0.5 - py) * 5.2).toFixed(2)}deg`);
+  el.style.setProperty('--ry', `${((px - 0.5) * 6.4).toFixed(2)}deg`);
+}
+
+function resetCardTilt(e: MouseEvent<HTMLElement>) {
+  const el = e.currentTarget;
+  el.style.setProperty('--rx', '0deg');
+  el.style.setProperty('--ry', '0deg');
 }
 
 function onActivateKey(fn: () => void) {
@@ -41,16 +61,25 @@ export function OverviewSlide({
   active,
   animating,
   spotlight,
+  traceHop,
+  traceIndex,
+  tracePlaying,
   paused,
   onToggleSpotlight,
   onClearSpotlight,
+  onStartTrace,
+  onStopTrace,
+  onToggleTracePlay,
+  onNextTrace,
+  onSelectTrace,
   onNavigate,
 }: OverviewSlideProps) {
   const [hovered, setHovered] = useState<PillarKey | null>(null);
+  const isTracing = traceHop !== null;
 
   return (
     <div
-      className={`slide overview${active ? ' is-active' : ''}${animating ? ' is-anim' : ''}`}
+      className={`slide overview${active ? ' is-active' : ''}${animating ? ' is-anim' : ''}${isTracing ? ' is-tracing' : ''}`}
       data-slide="overview"
       onClick={(e) => {
         if (spotlight && e.target === e.currentTarget) {
@@ -65,13 +94,25 @@ export function OverviewSlide({
           </svg>
           <h1 tabIndex={-1}>Microsoft IQ</h1>
         </div>
-        <div>
+        <div className="title-sub-row">
           <p className="subtitle">Unified intelligence for enterprise AI</p>
+          {!isTracing && (
+            <button
+              type="button"
+              className="trace-trigger"
+              onClick={onStartTrace}
+              title="Watch a live enterprise prompt flow across Copilot, Work IQ, Fabric IQ, Foundry IQ & Agent 365 (Q)"
+            >
+              <span className="trace-dot" />
+              Simulate live query
+              <kbd>Q</kbd>
+            </button>
+          )}
         </div>
       </header>
 
       <aside
-        className="side left"
+        className={`side left${traceHop?.side === 'left' ? ' trace-on' : isTracing ? ' trace-dim' : ''}`}
         data-go="copilot"
         tabIndex={0}
         role="button"
@@ -109,7 +150,7 @@ export function OverviewSlide({
       </aside>
 
       <aside
-        className="side right"
+        className={`side right${traceHop?.side === 'right' ? ' trace-on' : isTracing ? ' trace-dim' : ''}`}
         data-go="agent365"
         tabIndex={0}
         role="button"
@@ -188,11 +229,13 @@ export function OverviewSlide({
 
           {PILLAR_ORDER.map((iq) => {
             const meta = PILLAR_META[iq];
-            const isOn = spotlight === iq;
+            const isTraceOn = traceHop?.pillar === iq;
+            const isOn = isTraceOn || spotlight === iq;
+            const isTraceDim = isTracing && !isTraceOn;
             return (
               <div
                 key={iq}
-                className={`tile${isOn ? ' on' : ''}`}
+                className={`tile${isOn ? ' on' : ''}${isTraceOn ? ' trace-on' : ''}${isTraceDim ? ' trace-dim' : ''}`}
                 data-iq={iq}
                 style={{ '--c1': meta.c1 } as React.CSSProperties}
                 tabIndex={0}
@@ -203,6 +246,7 @@ export function OverviewSlide({
                 onMouseLeave={() => setHovered((h) => (h === iq ? null : h))}
                 onClick={(e) => {
                   e.stopPropagation();
+                  if (isTracing) onStopTrace();
                   onToggleSpotlight(iq);
                 }}
                 onDoubleClick={(e) => {
@@ -230,7 +274,68 @@ export function OverviewSlide({
         </div>
       </section>
 
-      {spotlight && active && (
+      {traceHop && active && (
+        <div
+          className="trace-bar"
+          role="region"
+          aria-label="Live enterprise query trace"
+          style={{ '--hop-c': traceHop.accent } as React.CSSProperties}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="trace-top">
+            <span className="trace-pill-label">LIVE TRACE</span>
+            <span className="trace-query">{SAMPLE_QUERY}</span>
+            <div className="trace-steps">
+              {QUERY_HOPS.map((hop, idx) => (
+                <button
+                  key={hop.id}
+                  type="button"
+                  className={`trace-step${traceIndex === idx ? ' is-cur' : traceIndex !== null && idx < traceIndex ? ' is-done' : ''}`}
+                  style={{ '--hc': hop.accent } as React.CSSProperties}
+                  onClick={() => onSelectTrace(idx)}
+                >
+                  <em>{hop.step}</em>
+                  {hop.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="trace-bottom">
+            <div className="trace-copy">
+              <strong>
+                {traceHop.step}. {traceHop.label}:
+              </strong>{' '}
+              {traceHop.action}
+              <span className="trace-ev">{traceHop.evidence}</span>
+            </div>
+            <div className="trace-actions">
+              <button type="button" className="tr-btn" onClick={onToggleTracePlay}>
+                {tracePlaying ? 'Pause' : 'Play'}
+              </button>
+              <button type="button" className="tr-btn" onClick={onNextTrace}>
+                Next →
+              </button>
+              <button
+                type="button"
+                className="tr-btn tr-primary"
+                onClick={() => onNavigate(traceHop.targetSlide)}
+              >
+                Inspect {traceHop.label} ↵
+              </button>
+              <button
+                type="button"
+                className="tr-btn tr-close"
+                aria-label="Close live query trace"
+                onClick={onStopTrace}
+              >
+                ×
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {!traceHop && spotlight && active && (
         <div
           className="spotlight-banner"
           style={{ '--spot-c': PILLAR_META[spotlight].c1 } as React.CSSProperties}
@@ -255,6 +360,7 @@ export function OverviewSlide({
         stageRef={stageRef}
         spotlight={spotlight}
         hovered={hovered}
+        traceHop={traceHop}
         paused={paused}
         active={active}
       />
@@ -262,11 +368,13 @@ export function OverviewSlide({
       <section id="cards">
         {PILLAR_ORDER.map((iq) => {
           const meta = PILLAR_META[iq];
-          const isOn = spotlight === iq;
+          const isTraceOn = traceHop?.pillar === iq;
+          const isOn = isTraceOn || spotlight === iq;
+          const isTraceDim = isTracing && !isTraceOn;
           return (
             <article
               key={iq}
-              className={`card${isOn ? ' on' : ''}`}
+              className={`card${isOn ? ' on' : ''}${isTraceOn ? ' trace-on' : ''}${isTraceDim ? ' trace-dim' : ''}`}
               data-iq={iq}
               style={
                 {
@@ -279,7 +387,10 @@ export function OverviewSlide({
               aria-label={`${meta.name}: open the detail slide`}
               onMouseMove={handleCardMouseMove}
               onMouseEnter={() => setHovered(iq)}
-              onMouseLeave={() => setHovered((h) => (h === iq ? null : h))}
+              onMouseLeave={(e) => {
+                resetCardTilt(e);
+                setHovered((h) => (h === iq ? null : h));
+              }}
               onClick={() => onNavigate(iq)}
               onKeyDown={onActivateKey(() => onNavigate(iq))}
               dangerouslySetInnerHTML={{ __html: OVERVIEW_CARD_HTML[iq] }}
