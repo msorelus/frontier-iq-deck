@@ -305,11 +305,15 @@ export function App() {
     intro ? 'intro' : '',
     camera.spotlight ? 'focusing' : '',
     camera.isZooming ? 'zooming' : '',
+    camera.isHopping ? 'hopping' : '',
     paused ? 'paused' : '',
     init.staticMode ? 'is-static' : '',
   ]
     .filter(Boolean)
     .join(' ');
+
+  const isSlideActive = (key: SlideKey) =>
+    camera.animating.length > 0 ? camera.animating.includes(key) : camera.current === key;
 
   return (
     <>
@@ -321,6 +325,7 @@ export function App() {
             accentHex={shaderAccent}
             glow={shaderGlow}
             paused={paused || init.staticMode}
+            frozen={camera.isZooming}
           />
           <div className="glow g1" />
           <div className="glow g2" />
@@ -332,7 +337,7 @@ export function App() {
 
         <OverviewSlide
           stageRef={stageRef}
-          active={camera.current === 'overview'}
+          active={isSlideActive('overview')}
           animating={camera.animating.includes('overview')}
           spotlight={camera.spotlight}
           traceHop={traceHop}
@@ -358,16 +363,16 @@ export function App() {
           <DetailSlide
             key={key}
             data={DETAIL_SLIDES[key]}
-            active={camera.current === key}
+            active={isSlideActive(key)}
             animating={camera.animating.includes(key)}
             gaOnly={gaOnly}
             onToggleGaOnly={() => setGaOnly((v) => !v)}
-            highlightedIgniteTitle={camera.current === key ? highlightedIgnite : null}
+            highlightedIgniteTitle={camera.navTarget === key ? highlightedIgnite : null}
           />
         ))}
 
         <DeckChrome
-          current={camera.current}
+          current={camera.navTarget}
           paused={paused}
           speed={camera.speed}
           staticMode={init.staticMode}
@@ -380,7 +385,7 @@ export function App() {
           onToggleGaOnly={() => setGaOnly((v) => !v)}
           onTogglePause={() => setPaused((p) => !p)}
           onToggleSpeed={() =>
-            camera.setSpeed(camera.speed === 'fast' ? 'cinematic' : 'fast')
+            camera.setSpeed(camera.speed === 'smooth' ? 'cinematic' : 'smooth')
           }
           onToggleFullscreen={toggleFullscreen}
           onOpenAbout={() => setAboutOpen(true)}

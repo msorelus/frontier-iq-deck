@@ -241,9 +241,9 @@ export function DeckChrome({
             type="button"
             className={`hud-btn${speed === 'cinematic' ? ' active' : ''}`}
             onClick={onToggleSpeed}
-            title="Toggle spring physics between Fast and Cinematic glide"
+            title="Toggle transition pace between Smooth and Cinematic glide"
           >
-            {speed === 'fast' ? 'Fast spring' : 'Cinematic'}
+            {speed === 'smooth' ? 'Smooth pace' : 'Cinematic'}
           </button>
           <button
             type="button"

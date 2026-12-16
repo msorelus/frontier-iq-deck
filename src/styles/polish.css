@@ -653,7 +653,7 @@
   color: #9DA7C4;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.1);
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .trace-step em {
   font-style: normal;
@@ -784,7 +784,7 @@
   color: #B9C4DE;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .ig-lens-pill:hover {
   color: #fff;
@@ -813,30 +813,19 @@
   box-shadow: 0 0 0 1px rgba(47, 214, 160, 0.28), 0 8px 20px -12px rgba(47, 214, 160, 0.55);
 }
 
-/* Choreographed Detail Entrance Cascade (snappy staggered arrival after spring zoom lands) */
-@keyframes detailCascade {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 14px, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
+/* Keep minimap & breadcrumb steady and clickable during detail->detail hops (no jarring disappear/reappear flash!) */
+#stage.zooming.hopping .deck-ui {
+  opacity: 0.9 !important;
+  visibility: visible !important;
 }
-.slide.detail.enter .d-title {
-  animation: detailCascade 0.42s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--zd, 0.14s) + 0.00s) both;
+#stage.zooming.hopping .deck-ui .minimap,
+#stage.zooming.hopping .deck-ui .crumb {
+  pointer-events: auto !important;
 }
-.slide.detail.enter .d-lede {
-  animation: detailCascade 0.44s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--zd, 0.14s) + 0.05s) both;
-}
-.slide.detail.enter .d-main {
-  animation: detailCascade 0.48s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--zd, 0.14s) + 0.10s) both;
-}
-.slide.detail.enter .ignite {
-  animation: detailCascade 0.50s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--zd, 0.14s) + 0.16s) both;
-}
-.slide.detail.enter .d-foot {
-  animation: detailCascade 0.44s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--zd, 0.14s) + 0.20s) both;
+/* Promote animating slides cleanly on GPU compositor */
+.slide.is-anim {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  contain: layout style paint;
 }
 

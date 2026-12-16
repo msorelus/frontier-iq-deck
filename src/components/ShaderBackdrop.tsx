@@ -101,21 +101,26 @@ interface ShaderBackdropProps {
   accentHex: string;
   glow: number;
   paused: boolean;
+  frozen?: boolean;
 }
 
 /**
  * Color-morphing OGL WebGL2 domain-warped contour backdrop.
  * Smoothly lerps uAccent RGB across every slide transition and pointer tilt,
  * throttled to ~30fps with automatic pause when tab is hidden or motion is off.
+ * When `frozen` is true (during camera zoom flights), retains the last rendered
+ * WebGL frame on screen without unmounting so 100% of GPU budget serves 120fps zoom.
  */
-export function ShaderBackdrop({ accentHex, glow, paused }: ShaderBackdropProps) {
+export function ShaderBackdrop({ accentHex, glow, paused, frozen = false }: ShaderBackdropProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const targetAccentRef = useRef<[number, number, number]>(hexToRgb01(accentHex));
   const targetGlowRef = useRef<number>(glow);
   const targetMouseRef = useRef<[number, number]>([0, 0]);
+  const frozenRef = useRef<boolean>(frozen);
 
   targetAccentRef.current = hexToRgb01(accentHex);
   targetGlowRef.current = glow;
+  frozenRef.current = frozen;
 
   useEffect(() => {
     const host = hostRef.current;
@@ -184,7 +189,7 @@ export function ShaderBackdrop({ accentHex, glow, paused }: ShaderBackdropProps)
     let last = 0;
     const loop = (time: number) => {
       raf = requestAnimationFrame(loop);
-      if (document.hidden || time - last < 33) return;
+      if (document.hidden || frozenRef.current || time - last < 33) return;
       last = time;
 
       // Exponential smoothing for color morph, glow intensity, and pointer parallax
