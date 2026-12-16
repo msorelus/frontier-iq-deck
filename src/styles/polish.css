@@ -1,0 +1,506 @@
+/* Additional visual polish, compositor-only animations, interactive micro-explorations, Command Palette & Presenter HUD */
+
+/* Pre-softened multi-stop ambient glows (replaces runtime filter: blur(90px)) */
+.glow.g1 {
+  width: 1180px;
+  height: 1180px;
+  background: radial-gradient(circle, rgba(176, 124, 255, 0.34) 0%, rgba(176, 124, 255, 0.14) 35%, transparent 70%);
+}
+.glow.g2 {
+  width: 1100px;
+  height: 1100px;
+  background: radial-gradient(circle, rgba(47, 214, 160, 0.28) 0%, rgba(20, 169, 196, 0.11) 38%, transparent 70%);
+}
+.glow.g3 {
+  width: 1120px;
+  height: 1120px;
+  background: radial-gradient(circle, rgba(60, 196, 245, 0.28) 0%, rgba(43, 127, 255, 0.11) 38%, transparent 70%);
+}
+.glow.g4 {
+  width: 1080px;
+  height: 1080px;
+  background: radial-gradient(circle, rgba(242, 123, 181, 0.28) 0%, rgba(255, 154, 122, 0.10) 38%, transparent 70%);
+}
+
+/* Ambient starfield canvas */
+.ambient-canvas {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.72;
+}
+
+/* GPU-composited wire particle canvas sitting cleanly over SVG wires */
+.wire-particles-canvas {
+  position: absolute;
+  inset: 0;
+  width: 1920px;
+  height: 1080px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Tactile pointer-tracking specular sheen on cards & panels */
+.card {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s ease,
+    box-shadow 0.32s ease,
+    opacity 0.35s ease;
+}
+.card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 20%),
+    color-mix(in srgb, var(--c1) 20%, rgba(255, 255, 255, 0.12)),
+    transparent 62%
+  );
+  transition: opacity 0.25s ease;
+}
+.card:hover::after {
+  opacity: 1;
+}
+.card:hover {
+  transform: translateY(-6px) scale(1.012);
+  border-color: color-mix(in srgb, var(--c1) 72%, rgba(255, 255, 255, 0.25));
+  box-shadow:
+    0 24px 48px -20px color-mix(in srgb, var(--c1) 46%, rgba(0, 0, 0, 0.8)),
+    0 0 0 1px color-mix(in srgb, var(--c1) 35%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+.card:active {
+  transform: translateY(-2px) scale(0.996);
+}
+
+/* Hover pre-highlight on tiles */
+.tile {
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.24s ease,
+    box-shadow 0.24s ease,
+    opacity 0.32s ease,
+    background 0.24s ease;
+}
+.tile:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--c1) 75%, #fff);
+  box-shadow: 0 10px 26px -10px color-mix(in srgb, var(--c1) 60%, transparent);
+}
+
+/* Subtle spotlight prompt badge when brushing-and-linking on overview */
+.spotlight-banner {
+  position: absolute;
+  left: 50%;
+  top: 416px;
+  transform: translateX(-50%);
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px 6px 12px;
+  border-radius: 999px;
+  background: rgba(14, 15, 28, 0.92);
+  border: 1px solid color-mix(in srgb, var(--spot-c, #8E7CF2) 60%, rgba(255, 255, 255, 0.15));
+  box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.8), 0 0 22px -6px var(--spot-c, #8E7CF2);
+  font-size: 13px;
+  color: #E2E7F7;
+  animation: fadeDown 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.spotlight-banner button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 12px;
+  color: #090A13;
+  background: linear-gradient(90deg, #BFE6F4, #E4DAFF);
+  transition: filter 0.2s, transform 0.2s;
+}
+.spotlight-banner button:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.spotlight-banner .spot-clear {
+  background: rgba(255, 255, 255, 0.08);
+  color: #C2C9DD;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+.spotlight-banner .spot-clear:hover {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+
+/* Pure CSS GPU-composited Web IQ globe rotation (replaces 4 SMIL <animate> elements!) */
+@keyframes globeMeridianA {
+  0%, 100% { transform: scaleX(1); opacity: 0.55; }
+  50% { transform: scaleX(0.08); opacity: 0.22; }
+}
+@keyframes globeMeridianB {
+  0%, 100% { transform: scaleX(0.12); opacity: 0.22; }
+  50% { transform: scaleX(0.95); opacity: 0.58; }
+}
+.globe ellipse,
+.wb-globe ellipse {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.globe ellipse:nth-of-type(1),
+.wb-globe ellipse:nth-of-type(1) {
+  animation: globeMeridianA 8.5s ease-in-out infinite;
+}
+.globe ellipse:nth-of-type(2),
+.wb-globe ellipse:nth-of-type(2) {
+  animation: globeMeridianB 8.5s ease-in-out infinite;
+}
+.globe ellipse:nth-of-type(3),
+.wb-globe ellipse:nth-of-type(3) {
+  animation: globeMeridianA 5.2s ease-in-out -1.8s infinite;
+}
+
+/* Pure CSS GPU-composited Business Plugins flow pulses (replaces 36 SMIL <animateMotion> elements!) */
+.bp-flow path {
+  stroke-dasharray: 4 10;
+  stroke-linecap: round;
+  animation: flow2 1.25s linear infinite;
+}
+
+/* Interactive Detail Diagram Micro-Explorations */
+.detail-interactive-hint {
+  position: absolute;
+  right: 604px;
+  top: 88px;
+  max-width: 560px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(14, 17, 34, 0.72);
+  border: 1px solid color-mix(in srgb, var(--c1) 36%, rgba(255, 255, 255, 0.12));
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: color-mix(in srgb, var(--c1) 65%, #E6E9F5);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 3;
+}
+.detail-interactive-hint i {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c1);
+  box-shadow: 0 0 8px var(--c1);
+}
+
+/* Interactive cursor + active/dim states inside detail diagrams */
+.d-main [data-interactive="true"] {
+  cursor: pointer;
+  transition:
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    box-shadow 0.22s ease,
+    opacity 0.25s ease,
+    background 0.22s ease,
+    filter 0.22s ease;
+}
+.d-main [data-interactive="true"]:hover {
+  filter: brightness(1.12);
+}
+.d-main .ix-on {
+  border-color: var(--c1) !important;
+  box-shadow: 0 0 0 1.5px var(--c1), 0 0 26px -4px color-mix(in srgb, var(--c1) 65%, transparent) !important;
+  opacity: 1 !important;
+}
+.d-main .ix-dim {
+  opacity: 0.34 !important;
+}
+.d-main .fd-dial span {
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+.d-main .fd-dial span:hover:not(.on) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.d-main .on-node {
+  cursor: pointer;
+}
+.d-main .on-node.ix-on rect {
+  stroke: #fff;
+  stroke-width: 2.2;
+  fill: #133A33;
+}
+.d-main .on-edge.ix-on {
+  stroke: #7CF2B8;
+  stroke-width: 2.6;
+}
+.d-main .on-edge.ix-dim,
+.d-main .on-node.ix-dim {
+  opacity: 0.28;
+}
+.d-main .cx-node.ix-on {
+  transform: translate(-50%, -50%) scale(1.08);
+  box-shadow: 0 0 0 2px #fff, 0 0 28px var(--k);
+}
+.d-main .cx-step.ix-on {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--k, var(--c1)) 18%, transparent), transparent 85%);
+  border-radius: 12px;
+  padding-left: 12px;
+  padding-right: 10px;
+}
+
+/* Highlighted Ignite 2026 item when jumped to from Command Palette */
+.ig-list li.is-search-hit {
+  border-color: var(--c1) !important;
+  background: color-mix(in srgb, var(--c1) 18%, rgba(255, 255, 255, 0.06)) !important;
+  box-shadow: 0 0 0 1px var(--c1), 0 0 24px -6px var(--c1);
+}
+
+/* Sleek Presenter HUD Pill (fixed bottom-left, unobtrusive) */
+.presenter-hud {
+  position: fixed;
+  left: 16px;
+  bottom: 14px;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: rgba(14, 15, 28, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 36px -14px rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  opacity: 0.78;
+  transition: opacity 0.2s ease, border-color 0.2s ease;
+}
+.presenter-hud:hover,
+.presenter-hud:focus-within {
+  opacity: 1;
+  border-color: rgba(185, 169, 255, 0.35);
+}
+.hud-btn {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #C9D0E3;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.hud-btn:hover,
+.hud-btn:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+.hud-btn.active {
+  background: rgba(142, 124, 242, 0.24);
+  color: #E4DAFF;
+  box-shadow: inset 0 0 0 1px rgba(142, 124, 242, 0.5);
+}
+.hud-btn .hud-badge {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #8E7CF2, #D56CC4);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.hud-btn kbd {
+  font-family: inherit;
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #A7B0CA;
+}
+.hud-sep {
+  width: 1px;
+  height: 16px;
+  background: rgba(255, 255, 255, 0.14);
+}
+.hud-counter {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #8F98B5;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Command Palette (⌘K / K quick-jump + 82 Ignite announcements search) */
+.cmdk-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: min(12vh, 110px);
+  background: rgba(4, 5, 12, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: fadeIn 0.16s ease both;
+}
+.cmdk-panel {
+  position: relative;
+  width: min(640px, calc(100vw - 32px));
+  max-height: min(72vh, 620px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(26, 28, 46, 0.98), rgba(14, 15, 26, 0.99));
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 36px 90px -20px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(142, 124, 242, 0.22);
+  overflow: hidden;
+  animation: popIn 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.cmdk-panel::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: linear-gradient(90deg, #3EC5B0, #46A9E6 30%, #8E7CF2 60%, #D56CC4 82%, #F27795);
+}
+.cmdk-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+}
+.cmdk-input {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  outline: none;
+  color: #fff;
+  font-size: 16px;
+  font-family: inherit;
+}
+.cmdk-input::placeholder {
+  color: #7D87A3;
+}
+.cmdk-list {
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.cmdk-group-label {
+  padding: 6px 10px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7D87A3;
+}
+.cmdk-item {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.cmdk-item:hover,
+.cmdk-item.is-selected {
+  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(185, 169, 255, 0.35);
+}
+.cmdk-item-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+.cmdk-item-body {
+  flex: 1;
+  min-width: 0;
+}
+.cmdk-item-title {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #F2F4FC;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cmdk-item-sub {
+  display: block;
+  font-size: 12.5px;
+  color: #9AA3BE;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+.cmdk-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  color: #7D87A3;
+}
+.cmdk-foot kbd {
+  font-family: inherit;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #C2C9DD;
+  margin: 0 2px;
+}
+
+/* Crisp fast intro reveal (0.9s total instead of 3.2s wait) */
+.intro .title { animation: fadeDown 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) 0.05s both; }
+.intro #hub { animation: popIn 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.14s both; }
+.intro .side { animation: fadeIn 0.45s ease 0.22s both; }
+.intro .card { animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.intro .card:nth-child(1) { animation-delay: 0.22s; }
+.intro .card:nth-child(2) { animation-delay: 0.28s; }
+.intro .card:nth-child(3) { animation-delay: 0.34s; }
+.intro .card:nth-child(4) { animation-delay: 0.40s; }
+.intro .card:nth-child(5) { animation-delay: 0.46s; }
+.intro .principles { animation: fadeIn 0.45s ease 0.55s both; }
+
+/* Speed indicator subtle styling */
+#stage.is-static .presenter-hud {
+  display: none;
+}
